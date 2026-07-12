@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NOTEBOOK</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%8B%3C/text%3E%3C/svg%3E" />
+
+    <!-- Fixed manifest JSON (removed extra commas) -->
+    <link rel="manifest" href="data:application/json;charset=utf-8,%7B%22name%22:%22Advanced%20Notebook%22,%22short_name%22:%22Notebook%22,%22description%22:%22Rich%20text%20notepad%20with%20autosave%20and%20suggestions.%22,%22start_url%22:%22.%22,%22display%22:%22standalone%22,%22background_color%22:%22%23ffffff%22,%22theme_color%22:%22%23ffffff%22,%22icons%22:%5B%7B%22src%22:%22data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20100%20100'%3E%3Ctext%20y='.9em'%20font-size='90'%3E%F0%9F%93%8B%3C/text%3E%3C/svg%3E%22,%22sizes%22:%22192x192%22,%22type%22:%22image/svg+xml%22%7D%5D%7D" />
+
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Capriola&family=Frank+Ruhl+Libre&family=Montserrat:wght@400;700&family=Oswald&family=Roboto+Condensed:wght@700&display=swap" rel="stylesheet">
+
+    <!-- DOMPurify for XSS sanitization -->
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+
+    <style>
+        /* --- 1. CSS Variables and Theming --- */
+        :root {
+            --bg-color: #f1fcf0;
+            --text-color: #333;
+            --toolbar-bg: #fff;
+            --border-color: #ccc;
+            --button-bg: #eee;
+            --button-text: #333;
+            --line-color: #c0c0c0;
+            --font-stack: 'Verdana', 'Arial', sans-serif;
+            --editor-page-color: #f1fcf0;
+
+            --line-height: 20px;
+            --default-font-size: 16px;
+
+            --max-editor-width: 100%;
+        }
+
+        .dark-mode {
+            --bg-color: #1e1e1e;
+            --text-color: #e0e0e0;
+            --toolbar-bg: #2d2d30;
+            --border-color: #444;
+            --button-bg: #555;
+            --button-text: #fff;
+            --line-color: #484848;
+            --editor-page-color: #182815;
+        }
+
+        /* --- 2. Global & Layout Styles --- */
+        html, body {
+            height: 100%;
+            margin: 0;
+        }
+        body {
+            font-family: var(--font-stack);
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            transition: background-color 0.3s, color 0.3s;
+            display: flex;
+            flex-direction: column;
+            overflow-y: scroll;
+        }
+
+        /* --- 3. Rich Text Toolbar Styles --- */
+        .toolbar-container {
+            border-bottom: 1px solid var(--border-color);
+            flex-shrink: 0;
+            background-color: var(--toolbar-bg);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+        .toolbar {
+            display: flex;
+            padding: 8px 15px;
+            overflow-x: auto;
+            flex-shrink: 0;
+            gap: 6px;
+            align-items: center;
+        }
+        .toolbar button,
+        .toolbar select,
+        .toolbar input[type="color"] {
+            padding: 6px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            background-color: var(--button-bg);
+            color: var(--button-text);
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background-color 0.2s, border-color 0.2s;
+            font-size: 14px;
+            line-height: 1.2;
+        }
+        .toolbar button:hover,
+        .toolbar select:hover {
+            background-color: #e0e0e0;
+        }
+        .dark-mode .toolbar button:hover,
+        .dark-mode .toolbar select:hover {
+            background-color: #666;
+        }
+        .toolbar button.active {
+            border-color: #007bff;
+            background-color: #d1e7ff;
+        }
+        .dark-mode .toolbar button.active {
+            border-color: #4da6ff;
+            background-color: #004d99;
+        }
+        .toolbar .separator {
+            width: 1px;
+            background-color: var(--border-color);
+            margin: 0 4px;
+            align-self: stretch;
+        }
+
+        /* --- SUGGESTION LIST CSS (with ARIA support) --- */
+        #suggestion-list {
+            position: absolute;
+            z-index: 10;
+            list-style: none;
+            padding: 5px 0;
+            margin: 0;
+            background-color: var(--toolbar-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            max-height: 200px;
+            overflow-y: auto;
+            min-width: 180px;
+            display: none;
+            /* ARIA role will be set dynamically */
+        }
+
+        #suggestion-list li {
+            padding: 5px 10px;
+            cursor: pointer;
+            font-size: var(--default-font-size);
+            line-height: var(--line-height);
+            color: var(--text-color);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            outline: none;
+        }
+
+        #suggestion-list li .suggestion-label {
+            font-size: 0.7em;
+            opacity: 0.7;
+            margin-right: 4px;
+            font-weight: normal;
+            background: var(--button-bg);
+            padding: 0 6px;
+            border-radius: 3px;
+            border: 1px solid var(--border-color);
+            flex-shrink: 0;
+        }
+
+        #suggestion-list li .suggestion-text {
+            flex: 1;
+        }
+
+        #suggestion-list li.selected,
+        #suggestion-list li:hover {
+            background-color: #007bff;
+            color: #fff;
+        }
+        #suggestion-list li[aria-selected="true"] {
+            background-color: #007bff;
+            color: #fff;
+        }
+
+        #suggestion-list li.selected .suggestion-label,
+        #suggestion-list li:hover .suggestion-label,
+        #suggestion-list li[aria-selected="true"] .suggestion-label {
+            background-color: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.3);
+            color: #fff;
+        }
+
+        .dark-mode #suggestion-list {
+            background-color: var(--toolbar-bg);
+        }
+        .dark-mode #suggestion-list li.selected,
+        .dark-mode #suggestion-list li:hover {
+            background-color: #4da6ff;
+            color: #fff;
+        }
+
+        /* --- 4. Editor and Layout Styles --- */
+        main {
+            flex-grow: 1;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .editor-container {
+            position: relative;
+            flex-grow: 1;
+            width: 100%;
+            max-width: none;
+            min-height: 80vh;
+        }
+
+        #rich-text-editor {
+            width: 100%;
+            min-height: 100%;
+            padding: 18px 15px 20px 15px;
+            font-size: var(--default-font-size);
+            line-height: var(--line-height);
+            border: none;
+            border-radius: 0;
+            background-color: var(--editor-page-color);
+            color: var(--text-color);
+            transition: background-color 0.3s;
+            outline: none;
+            box-sizing: border-box;
+            overflow-y: scroll;
+
+            font-family: var(--font-stack);
+            font-weight: bold;
+
+            list-style-position: inside;
+        }
+
+        #rich-text-editor p,
+        #rich-text-editor div,
+        #rich-text-editor ul,
+        #rich-text-editor ol,
+        #rich-text-editor li {
+            margin: 0;
+            padding: 0;
+        }
+
+        #rich-text-editor * {
+            line-height: inherit;
+            font-size: inherit;
+            font-family: inherit;
+            margin-bottom: 0;
+        }
+
+        /* --- Line Feature CSS --- */
+        .show-lines {
+            background-image: repeating-linear-gradient(
+                to bottom,
+                transparent 0px,
+                transparent calc(var(--line-height) - 1px),
+                var(--line-color) calc(var(--line-height) - 1px),
+                var(--line-color) var(--line-height)
+            );
+            background-attachment: local;
+        }
+
+        /* --- 5. Footer & Fullscreen --- */
+        .app-footer {
+            padding: 10px 5vw;
+            text-align: center;
+            font-size: 0.9em;
+            border-top: 1px solid var(--border-color);
+            background-color: var(--toolbar-bg);
+            flex-shrink: 0;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        :fullscreen .toolbar-container,
+        :fullscreen .app-footer {
+            display: none;
+        }
+        :fullscreen .editor-container {
+            max-width: none;
+        }
+        :fullscreen #rich-text-editor {
+            border: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar-container">
+        <div class="toolbar">
+            <button onclick="fileAction('new')" title="New File (Ctrl+N)">New</button>
+            <button onclick="fileAction('open')" title="Load Last Autosave">Open</button>
+            <button onclick="saveAsTxt()" title="Save As Text File (Ctrl+S)">Save As</button>
+            <div class="separator"></div>
+
+            <button onclick="formatAction('undo')" title="Undo (Ctrl+Z)">↩︎</button>
+            <button onclick="formatAction('redo')" title="Redo (Ctrl+Y)">↪︎</button>
+            <button onclick="formatAction('selectAll')" title="Select All (Ctrl+A)">A</button>
+            <div class="separator"></div>
+
+            <button onclick="formatAction('bold')" title="Bold (Ctrl+B)">B</button>
+            <button onclick="formatAction('italic')" title="Italic (Ctrl+I)">I</button>
+            <button onclick="formatAction('underline')" title="Underline (Ctrl+U)">U</button>
+            <button onclick="formatAction('strikeThrough')" title="Strikethrough">S</button>
+            <button onclick="formatAction('insertUnorderedList')" title="Bullet List">• List</button>
+            <button onclick="formatAction('insertOrderedList')" title="Numbered List">1. List</button>
+            <div class="separator"></div>
+
+            <select id="font-family-select" onchange="formatAction('fontName', this.value)" title="Font Family">
+                <option value="'Anton', sans-serif">Anton</option>
+                <option value="Arial, sans-serif">Arial</option>
+                <option value="'Avenir Next Heavy', 'Avenir', 'Helvetica Neue', sans-serif">Avenir Next Heavy</option>
+                <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
+                <option value="'Capriola', cursive">Capriola</option>
+                <option value="Courier New, monospace">Courier New</option>
+                <option value="'Frank Ruhl Libre', serif">Frank Ruhl Libre</option>
+                <option value="'Futura Bold', 'Futura', 'Trebuchet MS', sans-serif">Futura Bold</option>
+                <option value="Georgia, serif">Georgia</option>
+                <option value="'Impact', sans-serif">Impact</option>
+                <option value="'Montserrat', sans-serif">Montserrat</option>
+                <option value="'Oswald', sans-serif">Oswald</option>
+                <option value="'Roboto Condensed', 'Arial Narrow', sans-serif">Roboto Condensed Bold</option>
+                <option value="Tahoma, sans-serif">Tahoma</option>
+                <option value="Times New Roman, serif">Times New Roman</option>
+                <option value="'Trade Gothic', 'Arial Narrow', sans-serif">Trade Gothic</option>
+                <option value="Verdana, sans-serif" selected>Verdana (Default)</option>
+            </select>
+
+            <select id="font-size-select" onchange="formatAction('fontSize', this.value)" title="Font Size">
+                <option value="12px">12 px</option>
+                <option value="14px">14 px</option>
+                <option value="16px" selected>16 px</option>
+                <option value="18px">18 px</option>
+                <option value="24px">24 px</option>
+            </select>
+
+            <input type="color" id="font-color-picker" title="Font Color" onchange="formatAction('foreColor', this.value)">
+            <input type="color" id="page-color-picker" title="Page Color" onchange="setPageColor(this.value)" style="width: 30px; height: 30px; padding: 0;">
+            <div class="separator"></div>
+
+            <button id="lines-toggle-btn" onclick="toggleLines()" title="Toggle Horizontal Lines">Lines ON</button>
+            <button id="dark-mode-toggle" onclick="toggleDarkMode()" title="Toggle Dark/Light Mode">🌓</button>
+            <button id="fullscreen-btn" title="Toggle Fullscreen">❐</button>
+        </div>
+    </div>
+
+    <main>
+        <div class="editor-container">
+            <div id="rich-text-editor" contenteditable="true" spellcheck="true" placeholder="Start typing your note here... (Type 3+ letters for word suggestions)" title="Your contenteditable notebook. Lines are perfectly aligned."></div>
+
+            <!-- Suggestion list with ARIA roles -->
+            <ul id="suggestion-list" role="listbox" aria-label="Word and sentence suggestions"></ul>
+
+            <textarea id="clipboard-helper" style="position: absolute; left: -9999px;"></textarea>
+        </div>
+    </main>
+
+    <footer class="app-footer">
+        <span id="save-status">Ready (Type 3+ letters for word suggestions) 📋</span>
+    </footer>
+
+    <script>
+        // --- JAVASCRIPT LOGIC ---
+        const editor = document.getElementById('rich-text-editor');
+        const saveStatusSpan = document.getElementById('save-status');
+        const linesToggleBtn = document.getElementById('lines-toggle-btn');
+        const darkModeToggleBtn = document.getElementById('dark-mode-toggle');
+        const suggestionContainer = document.getElementById('suggestion-list');
+
+        const PWA_FILE_URL = window.location.href.split('?')[0];
+        const AUTOSAVE_KEY = `rtfContent_${PWA_FILE_URL}`;
+        const WORD_LIST_KEY = `rtfWords_${PWA_FILE_URL}`;
+        const PREFS_KEY = `rtfPrefs_${PWA_FILE_URL}`;
+
+        // --- PRIORITY WORD LIST ---
+        const INITIAL_WORD_LIST = [
+            'account', 'add', 'added', 'address', 'address label', 'adjusted', 'adjustment', 'advised', 'affected', 'affecting', 'after', 'again', 'ahead', 'all', 'allow', 'allowed', 'allowing', 'alternative', 'always', 'am', 'amount', 'an', 'and', 'another', 'apologies', 'apologetic', 'apologize', 'appropriate', 'appreciation', 'approval', 'approved', 'approximately', 'are', 'areas', 'arrive', 'arrives', 'as', 'ask', 'asked', 'asking', 'assistance', 'assisted', 'associate', 'associated', 'associates', 'assure', 'assured', 'at', 'attach', 'attached', 'attachment', 'attempt', 'attempted', 'authenticity', 'authorized', 'automatically', 'available', 'awaited', 'awaiting', 'away', 'back', 'backorder', 'balance', 'bank', 'benefits', 'best', 'between', 'billing', 'box', 'brand', 'branded', 'bring', 'brought', 'business', 'cancellation', 'canceled', 'card', 'care', 'carrier', 'cart', 'case', 'cases', 'categorize', 'categorized', 'center', 'certain', 'change', 'changed', 'charge', 'charged', 'charges', 'chat', 'check', 'checked', 'choose', 'chose', 'clarified', 'clarify', 'clear', 'code', 'company', 'completion', 'conditions', 'confirmation', 'confirmed', 'confirming', 'connected', 'contact', 'contacted', 'continue', 'continued', 'credit', 'customer', 'date', 'day', 'defective', 'delay', 'deliver', 'delivered', 'delivery', 'denied', 'department', 'description', 'discount', 'discrepancy', 'display', 'disappointed', 'disconnected', 'disruption', 'documents', 'eligible', 'email', 'end', 'ended', 'error', 'escalated', 'escalating', 'exclusive', 'exit', 'expected', 'experience', 'expert', 'explore', 'explored', 'external', 'feedback', 'file', 'filled', 'final', 'finished', 'fixed', 'fraud', 'free', 'freed', 'fulfillment', 'full', 'goods', 'guarantee', 'guaranteed', 'help', 'helped', 'helpful', 'held', 'high', 'include', 'included', 'information', 'initiate', 'initiated', 'inquire', 'inquired', 'inspection', 'internal', 'investigated', 'investigation', 'involvement', 'issue', 'january', 'jump', 'jumped', 'keep', 'kept', 'knowledge', 'label', 'labeled', 'label method', 'log', 'logged', 'look', 'looked', 'loyalty', 'manage', 'managed', 'manager', 'method', 'monitor', 'monitored', 'moved', 'navigation', 'necessary', 'needed', 'new', 'number', 'obtain', 'obtained', 'occur', 'occurred', 'order', 'ordered', 'outcome', 'outlined', 'outstanding', 'paid', 'payment', 'pending', 'policy', 'pre-order', 'prioritized', 'processing', 'processed', 'promoted', 'provided', 'purchase', 'purchased', 'pushed', 'qualified', 'quantity', 'quality', 'question', 'reach', 'reached', 'received', 'reconciled', 'recommended', 'refund', 'refunded', 'rejected', 'reopened', 'removed', 'report', 'reported', 'requested', 'request', 'resolved', 'resolution', 'restocked', 'return', 'returned', 'review', 'reviewed', 'satisfied', 'searched', 'secured', 'security', 'send', 'sent', 'shipped', 'shipping', 'show', 'showed', 'shown', 'size', 'sold', 'status', 'stay', 'stayed', 'submit', 'submitted', 'supervisor', 'system', 'take', 'taken', 'team', 'technical', 'terms', 'time', 'told', 'track', 'tracking', 'transfer', 'transferred', 'tried', 'under', 'understood', 'update', 'updated', 'updates', 'use', 'value', 'verification', 'verified', 'waiting', 'website', 'wished', 'work', 'worked', 'your'
+        ];
+
+        let wordList = [];
+        let suggestionList = [];
+        let suggestionIndex = -1;
+
+        // --- SENTENCE CORPUS ---
+        let sentenceCorpus = [];
+        let sentenceSuggestionList = [];
+        let sentenceSuggestionIndex = -1;
+
+        const AUTOSAVE_DELAY = 2000;
+        const CORPUS_UPDATE_DELAY = 300; // debounce for corpus (performance)
+
+        let preferences = {
+            darkMode: false,
+            linesVisible: true,
+            autosaveOnClose: true
+        };
+
+        // --- Utility Functions ---
+
+        const debounce = (func, delay) => {
+            let timeoutId;
+            return (...args) => {
+                saveStatusSpan.textContent = 'Typing...';
+                clearTimeout(timeoutId);
+                timeoutId = setTimeout(() => func.apply(this, args), delay);
+            };
+        };
+
+        const debounceCorpus = (func, delay) => {
+            let timeoutId;
+            return (...args) => {
+                clearTimeout(timeoutId);
+                timeoutId = setTimeout(() => func.apply(this, args), delay);
+            };
+        };
+
+        function capitalizeFirstLetter(string) {
+            if (!string) return string;
+            return string.charAt(0).toUpperCase() + string.slice(1);
+        }
+
+        function placeCaretAtEnd(el) {
+            el.focus();
+            if (typeof window.getSelection != "undefined" && typeof document.createRange != "undefined") {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                range.collapse(false);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+            }
+        }
+
+        // --- Persistence & Core Logic ---
+
+        function loadPreferences() {
+            const savedPrefs = localStorage.getItem(PREFS_KEY);
+            if (savedPrefs) {
+                preferences = JSON.parse(savedPrefs);
+            }
+            if (preferences.darkMode) { document.body.classList.add('dark-mode'); }
+            if (preferences.linesVisible) { editor.classList.add('show-lines'); }
+
+            linesToggleBtn.textContent = preferences.linesVisible ? 'Lines ON' : 'Lines OFF';
+            darkModeToggleBtn.textContent = preferences.darkMode ? '☀️' : '🌓';
+        }
+
+        function savePreferences() {
+            localStorage.setItem(PREFS_KEY, JSON.stringify(preferences));
+        }
+
+        function loadNote() {
+            const savedContent = localStorage.getItem(AUTOSAVE_KEY);
+            const savedWords = localStorage.getItem(WORD_LIST_KEY);
+
+            if (savedContent) {
+                // SANITIZE before inserting
+                const sanitized = DOMPurify.sanitize(savedContent);
+                editor.innerHTML = sanitized;
+                placeCaretAtEnd(editor);
+            }
+
+            const storedWords = savedWords ? JSON.parse(savedWords) : [];
+            wordList = [...new Set([...INITIAL_WORD_LIST, ...storedWords])];
+
+            updateSentenceCorpus();
+        }
+
+        function saveNote() {
+            // Store raw HTML (will be sanitized on load)
+            localStorage.setItem(AUTOSAVE_KEY, editor.innerHTML);
+            localStorage.setItem(WORD_LIST_KEY, JSON.stringify(wordList.slice(0, 5000)));
+            saveStatusSpan.textContent = 'Saved!';
+
+            setTimeout(() => saveStatusSpan.textContent = suggestionContainer.style.display === 'block' ? '⬇️ Use Arrow Keys or Tab/Enter to select.' : 'Ready (Type 3+ letters for word suggestions) 📋', 500);
+        }
+
+        const debouncedSave = debounce(saveNote, AUTOSAVE_DELAY);
+
+        // --- Rich Text & Paste/Copy Handlers ---
+
+        function formatAction(command, value = null) {
+            editor.focus();
+
+            if (command === 'selectAll') {
+                document.execCommand(command, false, value);
+                return;
+            } else if (command === 'fontSize') {
+                if (value.endsWith('px')) {
+                    document.execCommand('styleWithCSS', false, true);
+                    document.execCommand('fontSize', false, '7');
+                    document.execCommand('styleWithCSS', false, false);
+
+                    const selection = window.getSelection();
+                    if (selection.rangeCount > 0) {
+                        const range = selection.getRangeAt(0);
+                        const selectedText = range.extractContents();
+
+                        const span = document.createElement('span');
+                        span.style.fontSize = value;
+                        span.appendChild(selectedText);
+
+                        range.insertNode(span);
+                        selection.removeAllRanges();
+                        selection.addRange(range);
+                    }
+                }
+            } else if (command === 'foreColor' || command === 'fontName') {
+                document.execCommand(command, false, value);
+            } else {
+                document.execCommand(command, false, value);
+
+                ['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList'].forEach(cmd => {
+                    const btn = document.querySelector(`.toolbar button[onclick*="'${cmd}'"]`);
+                    if (btn) {
+                        btn.classList.toggle('active', document.queryCommandState(cmd));
+                    }
+                });
+            }
+        }
+
+        function cleanPastedText(text) {
+            let cleanedText = text;
+            const quoteRegex = /^["'](.*)["']$/s;
+            while (quoteRegex.test(cleanedText)) {
+                cleanedText = cleanedText.replace(quoteRegex, '$1');
+            }
+            return cleanedText;
+        }
+
+        const spaceToNbsp = (str) => str.replace(/ /g, '&nbsp;');
+
+        function handlePaste(e) {
+            e.preventDefault();
+            const clipboardData = e.clipboardData || window.clipboardData;
+            const plainText = clipboardData.getData('text/plain');
+
+            if (plainText) {
+                let cleanedText = cleanPastedText(plainText);
+                let lines = cleanedText.split('\n');
+
+                let htmlContent = lines
+                    .map(line => {
+                        let processedLine = line;
+                        processedLine = processedLine.replace(/ {2,}/g, match => spaceToNbsp(match));
+                        processedLine = processedLine.replace(/ +$/g, match => spaceToNbsp(match));
+
+                        const isBlankLine = processedLine.trim().length === 0 && processedLine.includes('&nbsp;') === false;
+
+                        if (isBlankLine) {
+                            return `<div><br></div>`;
+                        } else {
+                            return `<div>${processedLine}</div>`;
+                        }
+                    })
+                    .join('');
+
+                // Sanitize the generated HTML
+                const safeHtml = DOMPurify.sanitize(htmlContent);
+                document.execCommand('insertHTML', false, safeHtml);
+
+            } else {
+                const richHtml = clipboardData.getData('text/html');
+                if (richHtml) {
+                    // Sanitize rich HTML paste
+                    const safeHtml = DOMPurify.sanitize(richHtml);
+                    document.execCommand('insertHTML', false, safeHtml);
+                }
+            }
+
+            handleInput();
+        }
+
+        function handleCopy(e) {
+            const selection = window.getSelection();
+            if (!selection.rangeCount) return;
+
+            e.preventDefault();
+
+            const range = selection.getRangeAt(0);
+            const selectedContent = range.cloneContents();
+
+            const tempContainer = document.createElement('div');
+            tempContainer.appendChild(selectedContent);
+
+            const computedStyle = getComputedStyle(editor);
+            const defaultFontFamily = computedStyle.fontFamily;
+            const defaultFontSize = computedStyle.fontSize;
+            const defaultFontWeight = '700';
+
+            function applyDefaultStyles(node) {
+                if (node.nodeType === 1) {
+                    if (node.style.backgroundColor) node.style.backgroundColor = '';
+                    if (node.style.background) node.style.background = '';
+                    if (node.style.backgroundImage) node.style.backgroundImage = '';
+
+                    if (!node.style.fontFamily) node.style.fontFamily = defaultFontFamily;
+                    if (!node.style.fontSize) node.style.fontSize = defaultFontSize;
+
+                    if (node.style.fontWeight === 'normal') {
+                    } else if (node.style.fontWeight !== 'bold' && node.style.fontWeight !== '700') {
+                        node.style.fontWeight = defaultFontWeight;
+                    }
+
+                    Array.from(node.children).forEach(applyDefaultStyles);
+
+                } else if (node.nodeType === 3) {
+                    if (node.parentNode === tempContainer) {
+                        const span = document.createElement('span');
+                        span.style.fontWeight = defaultFontWeight;
+                        span.style.fontFamily = defaultFontFamily;
+                        span.style.fontSize = defaultFontSize;
+                        span.textContent = node.textContent;
+                        node.replaceWith(span);
+                    }
+                }
+            }
+
+            Array.from(tempContainer.childNodes).forEach(applyDefaultStyles);
+
+            const plainText = selection.toString();
+            const finalHTML = tempContainer.innerHTML;
+
+            e.clipboardData.setData('text/plain', plainText);
+            e.clipboardData.setData('text/html', finalHTML);
+
+            const originalStatus = saveStatusSpan.textContent;
+            saveStatusSpan.textContent = 'Content copied (formatting preserved, background removed)!';
+            setTimeout(() => saveStatusSpan.textContent = originalStatus, 1500);
+        }
+
+        // --- File & Preferences Actions ---
+
+        function fileAction(action) {
+            if (action === 'new') {
+                saveNote();
+                editor.innerHTML = '';
+                saveNote();
+                updateSentenceCorpus();
+            } else if (action === 'open') {
+                loadNote();
+            }
+        }
+
+        function saveAsTxt() {
+            const content = editor.textContent;
+            let filename = 'notebook-file.txt';
+
+            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function setPageColor(color) {
+            document.documentElement.style.setProperty('--editor-page-color', color);
+            savePreferences();
+        }
+
+        function toggleLines() {
+            preferences.linesVisible = !preferences.linesVisible;
+            editor.classList.toggle('show-lines', preferences.linesVisible);
+            linesToggleBtn.textContent = preferences.linesVisible ? 'Lines ON' : 'Lines OFF';
+            savePreferences();
+        }
+
+        function toggleDarkMode() {
+            preferences.darkMode = !preferences.darkMode;
+            document.body.classList.toggle('dark-mode', preferences.darkMode);
+            darkModeToggleBtn.textContent = preferences.darkMode ? '☀️' : '🌓';
+            savePreferences();
+        }
+
+        // --- SENTENCE CORPUS (debounced for performance) ---
+
+        const debouncedUpdateCorpus = debounceCorpus(function() {
+            const text = editor.textContent;
+            const rawSentences = text.match(/[^.!?]*[.!?]+/g) || [];
+            sentenceCorpus = rawSentences
+                .map(s => s.trim())
+                .filter(s => s.length > 0);
+        }, CORPUS_UPDATE_DELAY);
+
+        function updateSentenceCorpus() {
+            debouncedUpdateCorpus();
+        }
+
+        function getCurrentSentenceFragment() {
+            const selection = window.getSelection();
+            if (selection.rangeCount === 0) return '';
+            const range = selection.getRangeAt(0);
+            let node = range.startContainer;
+
+            if (node.nodeType !== 3) {
+                if (range.startOffset > 0 && node.childNodes[range.startOffset - 1] && node.childNodes[range.startOffset - 1].nodeType === 3) {
+                    node = node.childNodes[range.startOffset - 1];
+                } else {
+                    return '';
+                }
+            }
+
+            const textBeforeCursor = node.textContent.substring(0, range.startOffset);
+            const lastBoundary = Math.max(
+                textBeforeCursor.lastIndexOf('. '),
+                textBeforeCursor.lastIndexOf('! '),
+                textBeforeCursor.lastIndexOf('? '),
+                textBeforeCursor.lastIndexOf('.'),
+                textBeforeCursor.lastIndexOf('!'),
+                textBeforeCursor.lastIndexOf('?')
+            );
+
+            let fragment;
+            if (lastBoundary === -1) {
+                fragment = textBeforeCursor.trim();
+            } else {
+                fragment = textBeforeCursor.substring(lastBoundary + 1).trim();
+            }
+
+            const wordCount = fragment.split(/\s+/).filter(w => w.length > 0).length;
+            if (wordCount < 2 || fragment.length < 6) return '';
+
+            return fragment;
+        }
+
+        function getSentenceCompletions(partialSentence) {
+            if (!partialSentence || partialSentence.length < 6) return [];
+
+            const lowerPartial = partialSentence.toLowerCase();
+            const matches = sentenceCorpus.filter(s => {
+                const lowerS = s.toLowerCase();
+                return lowerS.startsWith(lowerPartial) && lowerS.length > lowerPartial.length;
+            });
+
+            return matches.slice(0, 3).map(s => {
+                return s.substring(partialSentence.length);
+            });
+        }
+
+        // --- AI Word Completion Logic ---
+
+        function updateWordList() {
+            const text = editor.textContent;
+            const newWords = [...new Set(text.toLowerCase().match(/\b\w{3,}\b/g) || [])];
+
+            const learnedWords = [...wordList];
+
+            newWords.forEach(word => {
+                const index = learnedWords.indexOf(word);
+                if (index !== -1) {
+                    learnedWords.splice(index, 1);
+                }
+                learnedWords.unshift(word);
+            });
+
+            const prioritizedWords = [...INITIAL_WORD_LIST];
+            const finalWordList = [...new Set([...prioritizedWords, ...learnedWords])];
+
+            wordList = finalWordList.slice(0, 5000);
+        }
+
+        function getSuggestions(partialWord) {
+            if (!partialWord || partialWord.length < 3) return [];
+
+            const matches = wordList.filter(word =>
+                word.startsWith(partialWord.toLowerCase()) && word !== partialWord.toLowerCase()
+            );
+
+            return matches.slice(0, 5);
+        }
+
+        function getCursorPosition() {
+            const selection = window.getSelection();
+            if (selection.rangeCount === 0) return null;
+
+            const range = selection.getRangeAt(0).cloneRange();
+            range.setStart(editor, 0);
+            const rects = range.getClientRects();
+
+            if (rects.length === 0) {
+                const editorRect = editor.getBoundingClientRect();
+                const lineHeight = parseFloat(getComputedStyle(editor).lineHeight);
+                const rect = {
+                    left: editorRect.left + 15,
+                    top: editorRect.top + 18,
+                    height: lineHeight
+                };
+                return { x: rect.left, y: rect.top + rect.height, height: rect.height };
+            }
+
+            const lastRect = rects[rects.length - 1];
+            return {
+                x: lastRect.right + 2,
+                y: lastRect.top + lastRect.height + 2,
+                height: lastRect.height
+            };
+        }
+
+        function hideSuggestions() {
+            suggestionContainer.style.display = 'none';
+            suggestionContainer.innerHTML = '';
+            suggestionList = [];
+            suggestionIndex = -1;
+            sentenceSuggestionList = [];
+            sentenceSuggestionIndex = -1;
+            suggestionContainer.removeAttribute('aria-activedescendant');
+            saveStatusSpan.textContent = 'Ready (Type 3+ letters for word suggestions) 📋';
+        }
+
+        // --- Combined insertion: handles both word and sentence completions ---
+
+        function insertSuggestion(originalWord, shouldCapitalize) {
+            const selection = window.getSelection();
+            if (selection.rangeCount === 0) return;
+
+            const range = selection.getRangeAt(0);
+            let node = range.startContainer;
+
+            if (node.nodeType !== 3) {
+                if (range.startOffset > 0 && node.childNodes[range.startOffset - 1] && node.childNodes[range.startOffset - 1].nodeType === 3) {
+                    node = node.childNodes[range.startOffset - 1];
+                    range.setStart(node, node.textContent.length);
+                    range.setEnd(node, node.textContent.length);
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                } else {
+                    hideSuggestions();
+                    return;
+                }
+            }
+
+            const textBeforeCursor = node.textContent.substring(0, range.startOffset);
+            const currentWordMatch = textBeforeCursor.match(/(\b\w+)$/);
+
+            if (currentWordMatch) {
+                const partialWord = currentWordMatch[1];
+                const wordStart = range.startOffset - partialWord.length;
+
+                let wordToInsert = originalWord;
+                if (shouldCapitalize) {
+                    wordToInsert = capitalizeFirstLetter(originalWord);
+                }
+
+                const textAfterCursor = node.textContent.substring(range.startOffset);
+                node.textContent = node.textContent.substring(0, wordStart) + wordToInsert + ' ' + textAfterCursor;
+
+                const newPosition = wordStart + wordToInsert.length + 1;
+                range.setStart(node, newPosition);
+                range.setEnd(node, newPosition);
+                selection.removeAllRanges();
+                selection.addRange(range);
+
+                editor.normalize();
+            }
+
+            hideSuggestions();
+            saveNote();
+            updateWordList();
+            updateSentenceCorpus();
+        }
+
+        function insertSentenceCompletion(completionText) {
+            const selection = window.getSelection();
+            if (selection.rangeCount === 0) return;
+
+            const range = selection.getRangeAt(0);
+            let node = range.startContainer;
+
+            if (node.nodeType !== 3) {
+                if (range.startOffset > 0 && node.childNodes[range.startOffset - 1] && node.childNodes[range.startOffset - 1].nodeType === 3) {
+                    node = node.childNodes[range.startOffset - 1];
+                } else {
+                    hideSuggestions();
+                    return;
+                }
+            }
+
+            const textAfterCursor = node.textContent.substring(range.startOffset);
+            node.textContent = node.textContent.substring(0, range.startOffset) + completionText + textAfterCursor;
+
+            const newPosition = range.startOffset + completionText.length;
+            range.setStart(node, newPosition);
+            range.setEnd(node, newPosition);
+            selection.removeAllRanges();
+            selection.addRange(range);
+
+            editor.normalize();
+
+            hideSuggestions();
+            saveNote();
+            updateWordList();
+            updateSentenceCorpus();
+        }
+
+        // --- Render suggestions: both words and sentences ---
+
+        function renderSuggestions(partialWord, shouldCapitalize) {
+            hideSuggestions();
+
+            const wordMatches = getSuggestions(partialWord);
+            const sentenceFragment = getCurrentSentenceFragment();
+            const sentenceMatches = getSentenceCompletions(sentenceFragment);
+
+            if (wordMatches.length === 0 && sentenceMatches.length === 0) {
+                return;
+            }
+
+            const cursor = getCursorPosition();
+            if (!cursor) {
+                return;
+            }
+
+            const editorRect = editor.getBoundingClientRect();
+            let x = cursor.x - editorRect.left + editor.scrollLeft;
+            let y = cursor.y - editorRect.top + editor.scrollTop;
+
+            const containerWidth = editor.clientWidth;
+            if (x + 200 > containerWidth) {
+                x = containerWidth - 215;
+            }
+
+            suggestionContainer.style.left = `${x}px`;
+            suggestionContainer.style.top = `${y}px`;
+            suggestionContainer.style.display = 'block';
+
+            let totalIndex = 0;
+
+            // --- Render word suggestions ---
+            wordMatches.forEach((word, index) => {
+                let displayWord = word;
+                if (shouldCapitalize) {
+                    displayWord = capitalizeFirstLetter(word);
+                }
+
+                const boldPartText = displayWord.substring(0, partialWord.length);
+                const remainingPartText = displayWord.substring(partialWord.length);
+
+                const li = document.createElement('li');
+                li.dataset.type = 'word';
+                li.dataset.word = word;
+                li.dataset.capitalize = shouldCapitalize ? 'true' : 'false';
+                li.setAttribute('role', 'option');
+                li.id = `suggestion-${totalIndex}`;
+
+                const label = document.createElement('span');
+                label.className = 'suggestion-label';
+                label.textContent = 'word';
+                li.appendChild(label);
+
+                const textSpan = document.createElement('span');
+                textSpan.className = 'suggestion-text';
+
+                const boldPart = document.createElement('span');
+                boldPart.style.fontWeight = 'bold';
+                boldPart.textContent = boldPartText;
+
+                const remainingPart = document.createTextNode(remainingPartText);
+
+                textSpan.appendChild(boldPart);
+                textSpan.appendChild(remainingPart);
+                li.appendChild(textSpan);
+
+                li.onmousedown = (e) => {
+                    e.preventDefault();
+                    const w = e.currentTarget.dataset.word;
+                    const cap = e.currentTarget.dataset.capitalize === 'true';
+                    insertSuggestion(w, cap);
+                };
+                suggestionContainer.appendChild(li);
+                totalIndex++;
+            });
+
+            // --- Render sentence suggestions ---
+            if (sentenceMatches.length > 0 && sentenceFragment.length >= 6) {
+                if (wordMatches.length > 0) {
+                    const sep = document.createElement('li');
+                    sep.style.cssText =
+                        'pointer-events:none;border-top:1px solid var(--border-color);padding:2px 10px;font-size:0.75em;opacity:0.6;font-weight:normal;';
+                    sep.textContent = '— sentence completions —';
+                    sep.dataset.type = 'separator';
+                    sep.setAttribute('role', 'separator');
+                    suggestionContainer.appendChild(sep);
+                    totalIndex++;
+                }
+
+                sentenceMatches.forEach((completion, index) => {
+                    const li = document.createElement('li');
+                    li.dataset.type = 'sentence';
+                    li.dataset.completion = completion;
+                    li.setAttribute('role', 'option');
+                    li.id = `suggestion-${totalIndex}`;
+
+                    const label = document.createElement('span');
+                    label.className = 'suggestion-label';
+                    label.textContent = 'sentence';
+                    li.appendChild(label);
+
+                    const textSpan = document.createElement('span');
+                    textSpan.className = 'suggestion-text';
+
+                    const completionDisplay = completion.length > 80 ? completion.substring(0, 80) + '…' : completion;
+                    textSpan.textContent = completionDisplay;
+                    li.appendChild(textSpan);
+
+                    li.onmousedown = (e) => {
+                        e.preventDefault();
+                        const comp = e.currentTarget.dataset.completion;
+                        insertSentenceCompletion(comp);
+                    };
+                    suggestionContainer.appendChild(li);
+                    totalIndex++;
+                });
+            }
+
+            if (totalIndex === 0) {
+                hideSuggestions();
+                return;
+            }
+
+            suggestionIndex = 0;
+            sentenceSuggestionIndex = -1;
+            const items = suggestionContainer.querySelectorAll('li:not([data-type="separator"])');
+            if (items.length > 0) {
+                items[0].classList.add('selected');
+                items[0].setAttribute('aria-selected', 'true');
+                suggestionContainer.setAttribute('aria-activedescendant', items[0].id);
+            }
+            saveStatusSpan.textContent = '⬇️ Use Arrow Keys or Tab to select.';
+        }
+
+        // --- Update suggestion: detects both word and sentence contexts ---
+
+        function updateSuggestion() {
+            if (suggestionContainer.style.display === 'block') {
+                return;
+            }
+
+            hideSuggestions();
+
+            const selection = window.getSelection();
+            if (selection.rangeCount === 0) return;
+
+            const range = selection.getRangeAt(0);
+            let node = range.startContainer;
+
+            if (node.nodeType !== 3) {
+                if (range.startOffset > 0 && node.childNodes[range.startOffset - 1] && node.childNodes[range.startOffset - 1].nodeType === 3) {
+                    node = node.childNodes[range.startOffset - 1];
+                } else {
+                    return;
+                }
+            }
+
+            const textBeforeCursor = node.textContent.substring(0, range.startOffset);
+            const currentWordMatch = textBeforeCursor.match(/(\b\w+)$/);
+
+            if (currentWordMatch) {
+                const partialWord = currentWordMatch[1];
+
+                const preTextBeforeWord = textBeforeCursor.substring(0, textBeforeCursor.length - partialWord.length).trim();
+
+                let shouldCapitalize = false;
+
+                if (preTextBeforeWord.length === 0) {
+                    shouldCapitalize = true;
+                } else {
+                    const lastCharBeforeWord = preTextBeforeWord.slice(-1);
+                    if (['.', '!', '?'].includes(lastCharBeforeWord)) {
+                        shouldCapitalize = true;
+                    }
+                }
+
+                renderSuggestions(partialWord, shouldCapitalize);
+            }
+        }
+
+        // --- Handle keyboard navigation for combined suggestions ---
+
+        function handleWordCompletion(e) {
+            const listVisible = suggestionContainer.style.display === 'block';
+
+            if (listVisible) {
+                const items = suggestionContainer.querySelectorAll('li:not([data-type="separator"])');
+                if (items.length === 0) {
+                    hideSuggestions();
+                    return;
+                }
+
+                let currentSelectedIndex = -1;
+                items.forEach((item, idx) => {
+                    if (item.classList.contains('selected') || item.getAttribute('aria-selected') === 'true') {
+                        currentSelectedIndex = idx;
+                    }
+                });
+
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+
+                    items.forEach(item => {
+                        item.classList.remove('selected');
+                        item.removeAttribute('aria-selected');
+                    });
+
+                    if (e.key === 'ArrowDown') {
+                        currentSelectedIndex = (currentSelectedIndex + 1) % items.length;
+                    } else if (e.key === 'ArrowUp') {
+                        currentSelectedIndex = (currentSelectedIndex - 1 + items.length) % items.length;
+                    }
+
+                    items[currentSelectedIndex].classList.add('selected');
+                    items[currentSelectedIndex].setAttribute('aria-selected', 'true');
+                    suggestionContainer.setAttribute('aria-activedescendant', items[currentSelectedIndex].id);
+                    items[currentSelectedIndex].scrollIntoView({ block: 'nearest' });
+
+                } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const selectedItem = items[currentSelectedIndex >= 0 ? currentSelectedIndex : 0];
+                    if (selectedItem) {
+                        const type = selectedItem.dataset.type;
+                        if (type === 'word') {
+                            const word = selectedItem.dataset.word;
+                            const cap = selectedItem.dataset.capitalize === 'true';
+                            insertSuggestion(word, cap);
+                        } else if (type === 'sentence') {
+                            const comp = selectedItem.dataset.completion;
+                            insertSentenceCompletion(comp);
+                        }
+                    } else {
+                        hideSuggestions();
+                    }
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    hideSuggestions();
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const selectedItem = items[currentSelectedIndex >= 0 ? currentSelectedIndex : 0];
+                    if (selectedItem) {
+                        const type = selectedItem.dataset.type;
+                        if (type === 'word') {
+                            const word = selectedItem.dataset.word;
+                            const cap = selectedItem.dataset.capitalize === 'true';
+                            insertSuggestion(word, cap);
+                        } else if (type === 'sentence') {
+                            const comp = selectedItem.dataset.completion;
+                            insertSentenceCompletion(comp);
+                        }
+                    } else {
+                        hideSuggestions();
+                    }
+                } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+                    hideSuggestions();
+                } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Delete', 'Backspace'].includes(e.key)) {
+                    hideSuggestions();
+                }
+            } else {
+                if (e.key === 'Tab') {
+                    e.preventDefault();
+                }
+            }
+        }
+
+        // --- Combined Input Handler ---
+
+        function handleInput() {
+            debouncedSave();
+            updateWordList();
+            updateSentenceCorpus();
+            updateSuggestion();
+        }
+
+        // --- Final Initialization ---
+        document.addEventListener('DOMContentLoaded', () => {
+            loadPreferences();
+            loadNote();
+
+            // Event Listeners
+            editor.addEventListener('input', handleInput);
+            editor.addEventListener('paste', handlePaste);
+            editor.addEventListener('copy', handleCopy);
+            editor.addEventListener('keydown', handleWordCompletion);
+            editor.addEventListener('mouseup', updateSuggestion);
+            editor.addEventListener('keyup', updateSuggestion);
+
+            document.addEventListener('mousedown', (e) => {
+                if (e.target !== editor && !suggestionContainer.contains(e.target) && e.target !== suggestionContainer) {
+                    hideSuggestions();
+                }
+            });
+
+            document.getElementById('fullscreen-btn').addEventListener('click', () => {
+                if (!document.fullscreenElement) { document.documentElement.requestFullscreen(); } else if (document
+                    .exitFullscreen) { document.exitFullscreen(); }
+            });
+
+            window.addEventListener('beforeunload', () => {
+                if (preferences.autosaveOnClose) {
+                    saveNote();
+                }
+            });
+
+            editor.focus();
+        });
+    </script>
+</body>
+</html>
